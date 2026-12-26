@@ -44,7 +44,8 @@ spec:
     }
 
     environment {
-        IMAGE = "us-east1-docker.pkg.dev/qwiklabs-gcp-04-a0342c43e833/web-app/python-app:${BUILD_NUMBER}"
+        IMAGE_TAGGED = "us-east1-docker.pkg.dev/qwiklabs-gcp-04-a0342c43e833/web-app/python-app:${BUILD_NUMBER}"
+        IMAGE_LATEST = "us-east1-docker.pkg.dev/qwiklabs-gcp-04-a0342c43e833/web-app/python-app:latest"
         DOCKER_HOST = 'tcp://localhost:2375'
         DOCKER_TLS_CERTDIR = ''
     }
@@ -59,7 +60,23 @@ spec:
         stage('Install Dependencies') {
             steps {
                 container('python') {
-                    sh 'python -m pip install --no-cache-dir -r requirements.txt'
+                    sh 'python -m pip install --no-cache-dir -r requirements.txt pip-audit bandit'
+                }
+            }
+        }
+
+        stage('SCA - Dependency Scan') {
+            steps {
+                container('python') {
+                    sh 'pip-audit -r requirements.txt --desc || true'
+                }
+            }
+        }
+
+        stage('SAST - Static Code Scan') {
+            steps {
+                container('python') {
+                    sh 'bandit -r . -x ./.git --severity-level medium || true'
                 }
             }
         }
@@ -75,7 +92,22 @@ spec:
         stage('Build Docker Image') {
             steps {
                 container('docker') {
-                    sh 'docker build -t ${IMAGE} .'
+                    sh 'docker build -t ${IMAGE_TAGGED} .'
+                }
+            }
+        }
+
+        stage('DAST - Dynamic Container Check') {
+            steps {
+                container('docker') {
+                    sh '''
+                      set -e
+                      APP_PORT=8080
+                      docker run -d --name dast-target -p ${APP_PORT}:${APP_PORT} ${IMAGE_TAGGED}
+                      trap 'docker rm -f dast-target >/dev/null 2>&1 || true' EXIT
+                      sleep 3
+                      curl -i -sS http://localhost:${APP_PORT}/ | head -n 25
+                    '''
                 }
             }
         }
@@ -83,7 +115,11 @@ spec:
         stage('Push to Artifact Registry') {
             steps {
                 container('docker') {
-                    sh 'docker push ${IMAGE}'
+                    sh '''
+                      docker tag ${IMAGE_TAGGED} ${IMAGE_LATEST}
+                      docker push ${IMAGE_TAGGED}
+                      docker push ${IMAGE_LATEST}
+                    '''
                 }
             }
         }
@@ -91,7 +127,7 @@ spec:
 
     post {
         success {
-            echo "SUCCESS: Image pushed to ${IMAGE}"
+            echo "SUCCESS: Pushed ${IMAGE_TAGGED} and ${IMAGE_LATEST}"
         }
         failure {
             echo 'Pipeline failed. Check Console Output.'

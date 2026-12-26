@@ -16,5 +16,6 @@ spec:
       containers:
       - name: python-app
         image: us-east1-docker.pkg.dev/qwiklabs-gcp-04-a0342c43e833/web-app/python-app:2
+        imagePullPolicy: Always
         ports:
         - containerPort: 8080
