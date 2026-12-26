@@ -1,9 +1,8 @@
-pipeline {
 
+pipeline {
     agent {
         kubernetes {
             defaultContainer 'python'
-
             yaml '''
 apiVersion: v1
 kind: Pod
@@ -11,11 +10,19 @@ spec:
   containers:
     - name: python
       image: python:3.12-slim
-      command:
-        - cat
+      command: ["cat"]
+      tty: true
+
+    - name: kaniko
+      image: gcr.io/kaniko-project/executor:v1.23.2-debug
+      command: ["/busybox/cat"]
       tty: true
 '''
         }
+    }
+
+    environment {
+        IMAGE = "us-central1-docker.pkg.dev/qwiklabs-gcp-02-6ed95292229b/web-app/python-app:${BUILD_NUMBER}"
     }
 
     stages {
@@ -28,34 +35,52 @@ spec:
 
         stage('Install Dependencies') {
             steps {
-                sh '''
-                    python -m pip install --no-cache-dir -r requirements.txt
-                '''
+                container('python') {
+                    sh 'python -m pip install --no-cache-dir -r requirements.txt'
+                }
             }
         }
 
-        stage('Run Unit Tests') {
+        stage('Unit Tests') {
             steps {
-                sh '''
-                    python -m pytest -v
-                '''
+                container('python') {
+                    sh 'python -m pytest -v'
+                }
             }
         }
 
-        stage('Build Status') {
+        stage('Build and Push Image') {
             steps {
-                echo 'Python application CI completed successfully!'
+                container('kaniko') {
+                    sh '''
+                        mkdir -p /kaniko/.docker
+
+                        cat > /kaniko/.docker/config.json <<'EOF'
+{
+  "credHelpers": {
+    "us-central1-docker.pkg.dev": "gcr"
+  }
+}
+EOF
+
+                        /kaniko/executor \
+                          --context="${WORKSPACE}" \
+                          --dockerfile="${WORKSPACE}/Dockerfile" \
+                          --destination="${IMAGE}"
+                    '''
+                }
             }
         }
     }
 
     post {
         success {
-            echo 'Build SUCCESS'
+            echo "SUCCESS: Image pushed: ${IMAGE}"
         }
 
         failure {
-            echo 'Build FAILED'
+            echo 'FAILED: Check the stage logs.'
         }
     }
 }
+
