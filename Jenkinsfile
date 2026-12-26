@@ -29,7 +29,8 @@ spec:
       periodSeconds: 5
     volumeMounts:
       - name: registry-config
-        mountPath: /root/.docker
+        mountPath: /root/.docker/config.json
+        subPath: config.json
         readOnly: true
   volumes:
   - name: registry-config
@@ -43,7 +44,8 @@ spec:
     }
 
     environment {
-        IMAGE = "${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPO_NAME}/python-app:\${BUILD_NUMBER}"
+        IMAGE_TAGGED = "${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPO_NAME}/python-app:\$BUILD_NUMBER"
+        IMAGE_LATEST = "${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPO_NAME}/python-app:latest"
         DOCKER_HOST = 'tcp://localhost:2375'
         DOCKER_TLS_CERTDIR = ''
     }
@@ -74,7 +76,7 @@ spec:
         stage('Build Docker Image') {
             steps {
                 container('docker') {
-                    sh 'docker build -t \${IMAGE} .'
+                    sh "docker build -t \${IMAGE_TAGGED} ."
                 }
             }
         }
@@ -82,7 +84,11 @@ spec:
         stage('Push to Artifact Registry') {
             steps {
                 container('docker') {
-                    sh 'docker push \${IMAGE}'
+                    sh """
+                      docker tag \${IMAGE_TAGGED} \${IMAGE_LATEST}
+                      docker push \${IMAGE_TAGGED}
+                      docker push \${IMAGE_LATEST}
+                    """
                 }
             }
         }
@@ -90,7 +96,7 @@ spec:
 
     post {
         success {
-            echo "SUCCESS: Image pushed to \${IMAGE}"
+            echo "SUCCESS: Pushed \${IMAGE_TAGGED} and \${IMAGE_LATEST}"
         }
         failure {
             echo 'Pipeline failed. Check Console Output.'
