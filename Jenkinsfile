@@ -13,20 +13,37 @@ spec:
       command: ["cat"]
       tty: true
 
-    - name: kaniko
-      image: gcr.io/kaniko-project/executor:v1.23.2-debug
-      command: ["/busybox/cat"]
-      tty: true
+    - name: docker
+      image: docker:27-dind
+      command: ["dockerd"]
+      args:
+        - "--host=tcp://0.0.0.0:2375"
+        - "--host=unix:///var/run/docker.sock"
+      securityContext:
+        privileged: true
+      env:
+        - name: DOCKER_TLS_CERTDIR
+          value: ""
+      volumeMounts:
+        - name: registry-config
+          mountPath: /root/.docker
+          readOnly: true
+
+  volumes:
+    - name: registry-config
+      secret:
+        secretName: artifact-registry-docker-config
 '''
         }
     }
 
     environment {
         IMAGE = "us-central1-docker.pkg.dev/qwiklabs-gcp-02-6ed95292229b/web-app/python-app:${BUILD_NUMBER}"
+        DOCKER_HOST = 'tcp://localhost:2375'
+        DOCKER_TLS_CERTDIR = ''
     }
 
     stages {
-
         stage('Checkout') {
             steps {
                 checkout scm
@@ -49,24 +66,22 @@ spec:
             }
         }
 
-        stage('Build and Push Image') {
+        stage('Build Docker Image') {
             steps {
-                container('kaniko') {
+                container('docker') {
                     sh '''
-                        mkdir -p /kaniko/.docker
+                        docker version
+                        docker build -t ${IMAGE} .
+                    '''
+                }
+            }
+        }
 
-                        cat > /kaniko/.docker/config.json <<'EOF'
-{
-  "credHelpers": {
-    "us-central1-docker.pkg.dev": "gcr"
-  }
-}
-EOF
-
-                        /kaniko/executor \
-                          --context="${WORKSPACE}" \
-                          --dockerfile="${WORKSPACE}/Dockerfile" \
-                          --destination="${IMAGE}"
+        stage('Push to Artifact Registry') {
+            steps {
+                container('docker') {
+                    sh '''
+                        docker push ${IMAGE}
                     '''
                 }
             }
@@ -77,10 +92,8 @@ EOF
         success {
             echo "SUCCESS: Image pushed: ${IMAGE}"
         }
-
         failure {
-            echo 'FAILED: Check the stage logs.'
+            echo 'Pipeline failed. Check Console Output.'
         }
     }
 }
-
