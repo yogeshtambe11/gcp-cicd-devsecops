@@ -29,7 +29,8 @@ spec:
       periodSeconds: 5
     volumeMounts:
       - name: registry-config
-        mountPath: /root/.docker
+        mountPath: /root/.docker/config.json
+        subPath: config.json
         readOnly: true
   volumes:
   - name: registry-config
